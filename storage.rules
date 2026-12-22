@@ -1,0 +1,54 @@
+rules_version = '2';
+
+// Regras de segurança do Firebase Storage para o projeto resiscore-a0717.
+// Cole este conteúdo em: Firebase Console -> Storage -> Rules -> Publicar.
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'luannahpaula@gmail.com' ||
+        firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidFileSize() {
+      return request.resource != null && request.resource.size <= 25 * 1024 * 1024;
+    }
+
+    // 1. Repositório geral de arquivos (CSV, XLSX, PDF, DOCX, PPTX, imagens, ZIP)
+    match /repository/{fileId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin() && isValidFileSize();
+      allow delete: if isAdmin();
+    }
+
+    // 2. Documentos oficiais dos editais (PDF, imagens, DOCX)
+    match /editais/{editalId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin() && isValidFileSize();
+      allow delete: if isAdmin();
+    }
+
+    // 3. Certificados enviados por cada aluno (isolados por UID do dono)
+    match /certificates/{userId}/{analysisId}/{fileName} {
+      allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow write: if isVerifiedUser() && (request.auth.uid == userId || isAdmin()) && isValidFileSize();
+      allow delete: if isVerifiedUser() && (request.auth.uid == userId || isAdmin());
+    }
+
+    // Bloqueio padrão para qualquer outro caminho
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

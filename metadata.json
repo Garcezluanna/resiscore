@@ -1,0 +1,8 @@
+{
+  "name": "ResiScore — Análise de Currículo para Residência",
+  "description": "Plataforma de análise curricular para processos seletivos de residência: cadastre editais com critérios de pontuação e avalie certificados de alunos automaticamente.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

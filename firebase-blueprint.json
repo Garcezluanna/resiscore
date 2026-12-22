@@ -1,0 +1,275 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator registry for platform coordinators.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 180,
+          "minLength": 3,
+          "description": "Verified administrator email."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 140,
+          "minLength": 1,
+          "description": "Administrator display name."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted."
+        }
+      },
+      "required": ["email", "name", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account metadata isolated to owner and admins.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120,
+          "minLength": 1,
+          "description": "User full name."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 180,
+          "minLength": 3,
+          "description": "User email address (PII)."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "minLength": 0,
+          "description": "Avatar photo URL."
+        },
+        "institution": {
+          "type": "string",
+          "maxLength": 140,
+          "minLength": 0,
+          "description": "Medical school or target residency institution."
+        },
+        "specialty": {
+          "type": "string",
+          "maxLength": 120,
+          "minLength": 0,
+          "description": "Target residency specialty."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Account creation server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last profile update server timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "photoURL",
+        "institution",
+        "specialty",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Edital": {
+      "title": "Edital",
+      "description": "Official residency selection notice and structured curriculum scoring rubric.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 180, "minLength": 2 },
+        "institution": { "type": "string", "maxLength": 140, "minLength": 2 },
+        "year": { "type": "integer" },
+        "specialty": { "type": "string", "maxLength": 120, "minLength": 1 },
+        "description": { "type": "string", "maxLength": 1500, "minLength": 0 },
+        "maxTotalScore": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "criteriaCount": { "type": "integer" },
+        "criteria": { "type": "array" },
+        "fileUrl": { "type": "string", "maxLength": 1200, "minLength": 0 },
+        "storagePath": { "type": "string", "maxLength": 400, "minLength": 0 },
+        "originalFileName": { "type": "string", "maxLength": 220, "minLength": 0 },
+        "createdBy": { "type": "string", "maxLength": 128, "minLength": 1, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "institution",
+        "year",
+        "specialty",
+        "description",
+        "maxTotalScore",
+        "status",
+        "criteriaCount",
+        "criteria",
+        "fileUrl",
+        "storagePath",
+        "originalFileName",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Analysis": {
+      "title": "Analysis",
+      "description": "Student curriculum evaluation session linked to a specific residency edital.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "minLength": 1, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "editalId": { "type": "string", "maxLength": 128, "minLength": 1, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "editalTitle": { "type": "string", "maxLength": 180, "minLength": 2 },
+        "editalInstitution": { "type": "string", "maxLength": 140, "minLength": 2 },
+        "editalMaxScore": { "type": "number" },
+        "totalScore": { "type": "number" },
+        "certificatesCount": { "type": "integer" },
+        "validCount": { "type": "integer" },
+        "reviewCount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["in_progress", "completed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "editalId",
+        "editalTitle",
+        "editalInstitution",
+        "editalMaxScore",
+        "totalScore",
+        "certificatesCount",
+        "validCount",
+        "reviewCount",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Certificate": {
+      "title": "Certificate",
+      "description": "Individual student certificate evaluated against an edital rubric.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "minLength": 1, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "analysisId": { "type": "string", "maxLength": 128, "minLength": 1, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fileName": { "type": "string", "maxLength": 200, "minLength": 1 },
+        "fileUrl": { "type": "string", "maxLength": 1200, "minLength": 0 },
+        "storagePath": { "type": "string", "maxLength": 400, "minLength": 0 },
+        "documentTitle": { "type": "string", "maxLength": 220, "minLength": 1 },
+        "institution": { "type": "string", "maxLength": 160, "minLength": 0 },
+        "issueDate": { "type": "string", "maxLength": 40, "minLength": 0 },
+        "workloadHours": { "type": "number" },
+        "matchedCriterionId": { "type": "string", "maxLength": 80, "minLength": 0 },
+        "matchedCriterionTitle": { "type": "string", "maxLength": 200, "minLength": 0 },
+        "eligibility": { "type": "string", "enum": ["valid", "needs_review", "ineligible"] },
+        "quantityCounted": { "type": "number" },
+        "rawPoints": { "type": "number" },
+        "reasoning": { "type": "string", "maxLength": 1500, "minLength": 0 },
+        "source": { "type": "string", "enum": ["ai", "manual"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "analysisId",
+        "fileName",
+        "fileUrl",
+        "storagePath",
+        "documentTitle",
+        "institution",
+        "issueDate",
+        "workloadHours",
+        "matchedCriterionId",
+        "matchedCriterionTitle",
+        "eligibility",
+        "quantityCounted",
+        "rawPoints",
+        "reasoning",
+        "source",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "HostedFile": {
+      "title": "HostedFile",
+      "description": "Multi-format file metadata referencing objects stored in Firebase Storage.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 180, "minLength": 1 },
+        "description": { "type": "string", "maxLength": 800, "minLength": 0 },
+        "category": { "type": "string", "enum": ["edital", "planilha", "modelo", "guia", "outro"] },
+        "visibility": { "type": "string", "enum": ["published", "private"] },
+        "fileName": { "type": "string", "maxLength": 220, "minLength": 1 },
+        "contentType": { "type": "string", "maxLength": 140, "minLength": 1 },
+        "extension": { "type": "string", "maxLength": 20, "minLength": 1 },
+        "sizeBytes": { "type": "integer" },
+        "downloadUrl": { "type": "string", "maxLength": 1200, "minLength": 1 },
+        "storagePath": { "type": "string", "maxLength": 400, "minLength": 1 },
+        "uploadedBy": { "type": "string", "maxLength": 128, "minLength": 1, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uploadedByName": { "type": "string", "maxLength": 120, "minLength": 1 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "description",
+        "category",
+        "visibility",
+        "fileName",
+        "contentType",
+        "extension",
+        "sizeBytes",
+        "downloadUrl",
+        "storagePath",
+        "uploadedBy",
+        "uploadedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted coordinator UIDs authorized to publish and edit editais."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles isolated by owner UID."
+    },
+    "/editais/{editalId}": {
+      "schema": { "$ref": "#/entities/Edital" },
+      "description": "Residency editais and structured scoring rubrics."
+    },
+    "/analyses/{analysisId}": {
+      "schema": { "$ref": "#/entities/Analysis" },
+      "description": "Student curriculum analyses referencing published editais."
+    },
+    "/analyses/{analysisId}/certificates/{certificateId}": {
+      "schema": { "$ref": "#/entities/Certificate" },
+      "description": "Evaluated student certificates belonging to a parent analysis."
+    },
+    "/files/{fileId}": {
+      "schema": { "$ref": "#/entities/HostedFile" },
+      "description": "Multi-format repository files hosted in Firebase Storage."
+    }
+  }
+}

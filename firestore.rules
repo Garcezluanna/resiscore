@@ -1,0 +1,371 @@
+rules_version = '2';
+
+// Regras de segurança do Cloud Firestore para o projeto resiscore-a0717.
+// Cole este conteúdo em: Firebase Console -> Firestore Database -> Regras -> Publicar.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'luannahpaula@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidNumber(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidAdmin(data) {
+      return data.keys().hasAll(['email', 'name', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'name', 'createdAt']) &&
+        isValidString(data.email, 3, 180) &&
+        isValidString(data.name, 1, 140) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUser(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'photoURL',
+          'institution', 'specialty', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'photoURL',
+          'institution', 'specialty', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid is string && data.uid == userId && isValidId(data.uid) &&
+        isValidString(data.displayName, 1, 120) &&
+        isValidString(data.email, 3, 180) &&
+        isValidString(data.photoURL, 0, 500) &&
+        isValidString(data.institution, 0, 140) &&
+        isValidString(data.specialty, 0, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEdital(data) {
+      return data.keys().hasAll([
+          'title', 'institution', 'year', 'specialty', 'description',
+          'maxTotalScore', 'status', 'criteriaCount', 'criteria',
+          'fileUrl', 'storagePath', 'originalFileName',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'institution', 'year', 'specialty', 'description',
+          'maxTotalScore', 'status', 'criteriaCount', 'criteria',
+          'fileUrl', 'storagePath', 'originalFileName',
+          'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidString(data.title, 2, 180) &&
+        isValidString(data.institution, 2, 140) &&
+        isValidNumber(data.year, 2000, 2040) &&
+        isValidString(data.specialty, 1, 120) &&
+        isValidString(data.description, 0, 1500) &&
+        isValidNumber(data.maxTotalScore, 0.1, 1000) &&
+        data.status in ['draft', 'published'] &&
+        isValidNumber(data.criteriaCount, 0, 50) &&
+        data.criteria is list &&
+        data.criteria.size() <= 50 &&
+        data.criteria.size() == data.criteriaCount &&
+        (data.criteria.size() == 0 || data.criteria[0] is map) &&
+        isValidString(data.fileUrl, 0, 1200) &&
+        isValidString(data.storagePath, 0, 400) &&
+        isValidString(data.originalFileName, 0, 220) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAnalysis(data) {
+      return data.keys().hasAll([
+          'userId', 'editalId', 'editalTitle', 'editalInstitution',
+          'editalMaxScore', 'totalScore', 'certificatesCount',
+          'validCount', 'reviewCount', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'editalId', 'editalTitle', 'editalInstitution',
+          'editalMaxScore', 'totalScore', 'certificatesCount',
+          'validCount', 'reviewCount', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        isValidId(data.editalId) &&
+        isValidString(data.editalTitle, 2, 180) &&
+        isValidString(data.editalInstitution, 2, 140) &&
+        isValidNumber(data.editalMaxScore, 0.1, 1000) &&
+        isValidNumber(data.totalScore, 0, 1000) &&
+        isValidNumber(data.certificatesCount, 0, 200) &&
+        isValidNumber(data.validCount, 0, 200) &&
+        isValidNumber(data.reviewCount, 0, 200) &&
+        data.status in ['in_progress', 'completed'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCertificate(data, analysisId) {
+      return data.keys().hasAll([
+          'userId', 'analysisId', 'fileName', 'fileUrl', 'storagePath',
+          'documentTitle', 'institution', 'issueDate', 'workloadHours',
+          'matchedCriterionId', 'matchedCriterionTitle',
+          'eligibility', 'quantityCounted', 'rawPoints',
+          'reasoning', 'source', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'analysisId', 'fileName', 'fileUrl', 'storagePath',
+          'documentTitle', 'institution', 'issueDate', 'workloadHours',
+          'matchedCriterionId', 'matchedCriterionTitle',
+          'eligibility', 'quantityCounted', 'rawPoints',
+          'reasoning', 'source', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.analysisId is string && data.analysisId == analysisId && isValidId(data.analysisId) &&
+        isValidString(data.fileName, 1, 200) &&
+        isValidString(data.fileUrl, 0, 1200) &&
+        isValidString(data.storagePath, 0, 400) &&
+        isValidString(data.documentTitle, 1, 220) &&
+        isValidString(data.institution, 0, 160) &&
+        isValidString(data.issueDate, 0, 40) &&
+        isValidNumber(data.workloadHours, 0, 10000) &&
+        isValidString(data.matchedCriterionId, 0, 80) &&
+        isValidString(data.matchedCriterionTitle, 0, 200) &&
+        data.eligibility in ['valid', 'needs_review', 'ineligible'] &&
+        isValidNumber(data.quantityCounted, 0, 100) &&
+        isValidNumber(data.rawPoints, 0, 1000) &&
+        isValidString(data.reasoning, 0, 1500) &&
+        data.source in ['ai', 'manual'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidHostedFile(data) {
+      return data.keys().hasAll([
+          'title', 'description', 'category', 'visibility',
+          'fileName', 'contentType', 'extension', 'sizeBytes',
+          'downloadUrl', 'storagePath', 'uploadedBy', 'uploadedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'description', 'category', 'visibility',
+          'fileName', 'contentType', 'extension', 'sizeBytes',
+          'downloadUrl', 'storagePath', 'uploadedBy', 'uploadedByName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidString(data.title, 1, 180) &&
+        isValidString(data.description, 0, 800) &&
+        data.category in ['edital', 'planilha', 'modelo', 'guia', 'outro'] &&
+        data.visibility in ['published', 'private'] &&
+        isValidString(data.fileName, 1, 220) &&
+        isValidString(data.contentType, 1, 140) &&
+        isValidString(data.extension, 1, 20) &&
+        isValidNumber(data.sizeBytes, 1, 26214400) &&
+        isValidString(data.downloadUrl, 1, 1200) &&
+        isValidString(data.storagePath, 1, 400) &&
+        isValidId(data.uploadedBy) &&
+        isValidString(data.uploadedByName, 1, 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function getParentAnalysis(analysisId) {
+      return get(/databases/$(database)/documents/analyses/$(analysisId));
+    }
+
+    // --- Collection: admins ---
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() && isValidId(adminId) && isValidAdmin(incoming()) &&
+        incoming().createdAt == request.time && isAdmin();
+      allow update: if isVerifiedUser() && isValidId(adminId) && isValidAdmin(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'name']) &&
+        isAdmin();
+      allow delete: if isVerifiedUser() && isValidId(adminId) && isAdmin();
+    }
+
+    // --- Collection: users (PII-Isolated) ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser() && isValidId(userId) && isValidUser(incoming(), userId) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(userId) && isValidUser(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'photoURL', 'institution', 'specialty', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(userId) && isAdmin();
+    }
+
+    // --- Collection: editais ---
+    match /editais/{editalId} {
+      allow get: if isSignedIn() && isValidId(editalId) && (existing().status == 'published' || isAdmin());
+      allow list: if isSignedIn() && (resource.data.status == 'published' || isAdmin());
+      allow create: if isVerifiedUser() && isValidId(editalId) && isValidEdital(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isVerifiedUser() && isValidId(editalId) && isValidEdital(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin() && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'institution', 'year', 'specialty', 'description',
+            'maxTotalScore', 'criteriaCount', 'criteria',
+            'fileUrl', 'storagePath', 'originalFileName', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'institution', 'year', 'specialty', 'description',
+            'maxTotalScore', 'status', 'criteriaCount', 'criteria',
+            'fileUrl', 'storagePath', 'originalFileName', 'updatedAt'
+          ])
+        );
+      allow delete: if isVerifiedUser() && isValidId(editalId) && isAdmin();
+    }
+
+    // --- Collection: files (Multi-format Firebase Storage Repository) ---
+    match /files/{fileId} {
+      allow get: if isSignedIn() && isValidId(fileId) && (existing().visibility == 'published' || isAdmin());
+      allow list: if isSignedIn() && (resource.data.visibility == 'published' || isAdmin());
+      allow create: if isVerifiedUser() && isValidId(fileId) && isValidHostedFile(incoming()) &&
+        incoming().uploadedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isVerifiedUser() && isValidId(fileId) && isValidHostedFile(incoming()) &&
+        incoming().uploadedBy == existing().uploadedBy &&
+        incoming().storagePath == existing().storagePath &&
+        incoming().downloadUrl == existing().downloadUrl &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin() && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['visibility', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'category', 'visibility', 'updatedAt'])
+        );
+      allow delete: if isVerifiedUser() && isValidId(fileId) && isAdmin();
+    }
+
+    // --- Collection: analyses ---
+    match /analyses/{analysisId} {
+      allow get: if isSignedIn() && isValidId(analysisId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser() && isValidId(analysisId) && isValidAnalysis(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'in_progress' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/editais/$(incoming().editalId)) &&
+        (get(/databases/$(database)/documents/editais/$(incoming().editalId)).data.status == 'published' || isAdmin());
+      allow update: if isVerifiedUser() && isValidId(analysisId) && isValidAnalysis(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().editalId == existing().editalId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            existing().userId == request.auth.uid &&
+            existing().status != 'completed' && (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'totalScore', 'certificatesCount', 'validCount', 'reviewCount', 'updatedAt'
+              ]) ||
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+                incoming().status == 'completed'
+              )
+            )
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(analysisId) && (existing().userId == request.auth.uid || isAdmin());
+
+      // --- Subcollection: certificates (Master Gate to parent analysis) ---
+      match /certificates/{certificateId} {
+        allow get: if isSignedIn() && isValidId(analysisId) && isValidId(certificateId) &&
+          (getParentAnalysis(analysisId).data.userId == request.auth.uid || isAdmin());
+        allow list: if isSignedIn() && isValidId(analysisId) && (
+          (resource.data.userId == request.auth.uid && getParentAnalysis(analysisId).data.userId == request.auth.uid) ||
+          isAdmin()
+        );
+        allow create: if isVerifiedUser() && isValidId(analysisId) && isValidId(certificateId) &&
+          isValidCertificate(incoming(), analysisId) &&
+          incoming().userId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/analyses/$(analysisId)) &&
+          getParentAnalysis(analysisId).data.userId == request.auth.uid &&
+          getParentAnalysis(analysisId).data.status != 'completed';
+        allow update: if isVerifiedUser() && isValidId(analysisId) && isValidId(certificateId) &&
+          isValidCertificate(incoming(), analysisId) &&
+          incoming().userId == existing().userId &&
+          incoming().analysisId == existing().analysisId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() || (
+              getParentAnalysis(analysisId).data.userId == request.auth.uid &&
+              getParentAnalysis(analysisId).data.status != 'completed' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'documentTitle', 'institution', 'issueDate', 'workloadHours',
+                'matchedCriterionId', 'matchedCriterionTitle', 'eligibility',
+                'quantityCounted', 'rawPoints', 'reasoning', 'source', 'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isVerifiedUser() && isValidId(analysisId) && isValidId(certificateId) && (
+          isAdmin() || (
+            getParentAnalysis(analysisId).data.userId == request.auth.uid && (
+              getParentAnalysis(analysisId).data.status != 'completed' ||
+              !existsAfter(/databases/$(database)/documents/analyses/$(analysisId))
+            )
+          )
+        );
+      }
+    }
+  }
+}
