@@ -1,0 +1,12 @@
+{
+  "name": "resiscore",
+  "version": "1.0.0",
+  "description": "Resiscore project integrated with Firebase Realtime Database",
+  "private": true,
+  "scripts": {
+    "start": "npx serve ."
+  },
+  "dependencies": {
+    "firebase": "^10.12.0"
+  }
+}
