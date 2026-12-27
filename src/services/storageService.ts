@@ -1,10 +1,5 @@
-import {
-  deleteObject,
-  getDownloadURL,
-  ref,
-  uploadBytesResumable,
-} from 'firebase/storage';
-import { storage } from '../firebase';
+import { deleteObject, ref } from 'firebase/storage';
+import { auth, storage } from '../firebase';
 
 export const MAX_STORAGE_FILE_BYTES = 25 * 1024 * 1024; // 25 MB
 
@@ -63,20 +58,33 @@ export function formatBytes(bytes: number): string {
 export function formatStorageError(err: unknown): string {
   const code = (err as { code?: string })?.code || '';
   if (code === 'storage/unauthorized') {
-    return 'Sem permissão no Firebase Storage. Publique o arquivo storage.rules no Console do projeto resiscore-a0717.';
-  }
-  if (code === 'storage/bucket-not-found' || code === 'storage/project-not-found') {
-    return 'Firebase Storage ainda não está ativado no projeto resiscore-a0717. Ative em Firebase Console → Storage.';
+    return 'Sem permissão para enviar este arquivo. Verifique se você está autenticado.';
   }
   if (code === 'storage/quota-exceeded') {
-    return 'Limite de armazenamento do Firebase Storage atingido.';
+    return 'Limite de armazenamento atingido.';
   }
   if (code === 'storage/canceled') {
     return 'Upload cancelado.';
   }
-  return err instanceof Error
-    ? err.message
-    : 'Falha ao enviar arquivo para o Firebase Storage.';
+  return err instanceof Error ? err.message : 'Falha ao enviar arquivo.';
+}
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const commaIdx = result.indexOf(',');
+      const base64 = commaIdx >= 0 ? result.slice(commaIdx + 1) : result;
+      if (!base64) {
+        reject(new Error('Não foi possível ler o arquivo selecionado.'));
+        return;
+      }
+      resolve(base64);
+    };
+    reader.onerror = () => reject(new Error(`Falha na leitura do arquivo "${file.name}".`));
+    reader.readAsDataURL(file);
+  });
 }
 
 export async function uploadToFirebaseStorage(
@@ -98,51 +106,63 @@ export async function uploadToFirebaseStorage(
     );
   }
 
-  const safeName = `${Date.now()}_${sanitizeStorageFileName(file.name)}`;
-  const storagePath = `${folderPath}/${safeName}`;
-  const contentType = file.type || 'application/octet-stream';
-  const storageRef = ref(storage, storagePath);
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('Faça login novamente para enviar arquivos.');
+  }
 
-  return new Promise<StorageUploadResult>((resolve, reject) => {
-    const task = uploadBytesResumable(storageRef, file, {
-      contentType,
-      customMetadata: {
-        originalName: file.name.slice(0, 180),
-      },
-    });
+  onProgress?.(15);
+  const [idToken, fileData] = await Promise.all([
+    currentUser.getIdToken(),
+    fileToBase64(file),
+  ]);
+  onProgress?.(55);
 
-    task.on(
-      'state_changed',
-      (snapshot) => {
-        if (onProgress && snapshot.totalBytes > 0) {
-          const pct = Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100);
-          onProgress(pct);
-        }
-      },
-      (error) => {
-        reject(new Error(formatStorageError(error)));
-      },
-      async () => {
-        try {
-          const downloadUrl = await getDownloadURL(task.snapshot.ref);
-          resolve({
-            downloadUrl,
-            storagePath,
-            fileName: file.name,
-            contentType,
-            extension,
-            sizeBytes: file.size,
-          });
-        } catch (err) {
-          reject(new Error(formatStorageError(err)));
-        }
-      },
-    );
+  const response = await fetch('/api/files/upload', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({
+      fileData,
+      fileName: file.name,
+      contentType: file.type || 'application/octet-stream',
+      folderPath,
+    }),
   });
+
+  const rawBody = await response.text().catch(() => '');
+  let parsed: { data?: StorageUploadResult; error?: string } = {};
+  if (rawBody) {
+    try {
+      parsed = JSON.parse(rawBody) as { data?: StorageUploadResult; error?: string };
+    } catch {
+      parsed = {};
+    }
+  }
+
+  if (!response.ok || !parsed.data) {
+    throw new Error(parsed.error || `Falha ao salvar o arquivo (HTTP ${response.status}).`);
+  }
+
+  onProgress?.(100);
+  return parsed.data;
 }
 
 export async function deleteFromFirebaseStorage(storagePath?: string): Promise<void> {
   if (!storagePath) return;
+
+  if (storagePath.startsWith('local/')) {
+    const storedName = storagePath.slice('local/'.length);
+    const idToken = await auth.currentUser?.getIdToken().catch(() => '');
+    await fetch(`/api/files/${encodeURIComponent(storedName)}`, {
+      method: 'DELETE',
+      headers: idToken ? { Authorization: `Bearer ${idToken}` } : {},
+    }).catch(() => {});
+    return;
+  }
+
   try {
     await deleteObject(ref(storage, storagePath));
   } catch (err) {

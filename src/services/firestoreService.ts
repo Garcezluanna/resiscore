@@ -21,6 +21,7 @@ import {
   OperationType,
 } from '../firebase';
 import {
+  DEFAULT_LANDING_PAGE_CONFIG,
   FIELD_LIMITS,
   type Analysis,
   type CertificateEligibility,
@@ -31,6 +32,7 @@ import {
   type HostedFile,
   type HostedFileCategory,
   type HostedFileVisibility,
+  type LandingPageConfig,
   type RubricCriterion,
   type UserProfile,
 } from '../types';
@@ -46,6 +48,30 @@ import {
 function timestampToMs(ts: Timestamp | null | undefined): number {
   if (!ts) return 0;
   return typeof ts.toMillis === 'function' ? ts.toMillis() : 0;
+}
+
+const FIRESTORE_TIMEOUT_MS = 10000;
+
+function withFirestoreTimeout<T>(promise: Promise<T>, ms = FIRESTORE_TIMEOUT_MS): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(
+        new Error(
+          'Tempo limite ao conectar ao Cloud Firestore (resiscore-a0717). Verifique se o banco Firestore Database (default) foi criado e se a conexão está estável.',
+        ),
+      );
+    }, ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
 }
 
 export async function checkAdminStatus(user: User): Promise<boolean> {
@@ -111,7 +137,7 @@ export async function fetchEditais(isAdmin: boolean): Promise<Edital[]> {
       ? query(collection(db, path), limit(50))
       : query(collection(db, path), where('status', '==', 'published'), limit(50));
 
-    const snap = await getDocs(q);
+    const snap = await withFirestoreTimeout(getDocs(q), 8000);
     const items: Edital[] = snap.docs.map((d) => ({
       id: d.id,
       ...(d.data() as Omit<Edital, 'id'>),
@@ -162,25 +188,34 @@ export async function saveEdital(
     originalFileName: clampString(input.originalFileName || '', FIELD_LIMITS.fileName),
   };
 
+  const fallbackEdital: Edital = {
+    id,
+    ...sanitizedFields,
+    createdBy: uid,
+    createdAt: null,
+    updatedAt: null,
+  };
+
   try {
     if (existingId) {
-      await updateDoc(ref, {
-        ...sanitizedFields,
-        updatedAt: serverTimestamp(),
-      });
+      await withFirestoreTimeout(
+        updateDoc(ref, {
+          ...sanitizedFields,
+          updatedAt: serverTimestamp(),
+        }),
+      );
     } else {
-      await setDoc(ref, {
-        ...sanitizedFields,
-        createdBy: uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      await withFirestoreTimeout(
+        setDoc(ref, {
+          ...sanitizedFields,
+          createdBy: uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }),
+      );
     }
-    const snap = await getDoc(ref);
-    return {
-      id: snap.id,
-      ...(snap.data() as Omit<Edital, 'id'>),
-    };
+
+    return fallbackEdital;
   } catch (error) {
     handleFirestoreError(error, existingId ? OperationType.UPDATE : OperationType.CREATE, path);
   }
@@ -239,7 +274,7 @@ export async function fetchHostedFiles(isAdmin: boolean): Promise<HostedFile[]> 
       ? query(collection(db, path), limit(100))
       : query(collection(db, path), where('visibility', '==', 'published'), limit(100));
 
-    const snap = await getDocs(q);
+    const snap = await withFirestoreTimeout(getDocs(q), 8000);
     const items: HostedFile[] = snap.docs.map((d) => ({
       id: d.id,
       ...(d.data() as Omit<HostedFile, 'id'>),
@@ -290,11 +325,23 @@ export async function createHostedFileRecord(input: CreateHostedFileInput): Prom
   };
 
   try {
-    await setDoc(ref, payload);
-    const snap = await getDoc(ref);
+    await withFirestoreTimeout(setDoc(ref, payload));
     return {
-      id: snap.id,
-      ...(snap.data() as Omit<HostedFile, 'id'>),
+      id,
+      title: payload.title,
+      description: payload.description,
+      category: payload.category,
+      visibility: payload.visibility,
+      fileName: payload.fileName,
+      contentType: payload.contentType,
+      extension: payload.extension,
+      sizeBytes: payload.sizeBytes,
+      downloadUrl: payload.downloadUrl,
+      storagePath: payload.storagePath,
+      uploadedBy: payload.uploadedBy,
+      uploadedByName: payload.uploadedByName,
+      createdAt: null,
+      updatedAt: null,
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -330,7 +377,7 @@ export async function fetchUserAnalyses(uid: string): Promise<Analysis[]> {
   const path = 'analyses';
   try {
     const q = query(collection(db, path), where('userId', '==', uid), limit(50));
-    const snap = await getDocs(q);
+    const snap = await withFirestoreTimeout(getDocs(q), 8000);
     const items: Analysis[] = snap.docs.map((d) => ({
       id: d.id,
       ...(d.data() as Omit<Analysis, 'id'>),
@@ -363,11 +410,21 @@ export async function createAnalysis(uid: string, edital: Edital): Promise<Analy
   };
 
   try {
-    await setDoc(ref, payload);
-    const snap = await getDoc(ref);
+    await withFirestoreTimeout(setDoc(ref, payload));
     return {
-      id: snap.id,
-      ...(snap.data() as Omit<Analysis, 'id'>),
+      id,
+      userId: payload.userId,
+      editalId: payload.editalId,
+      editalTitle: payload.editalTitle,
+      editalInstitution: payload.editalInstitution,
+      editalMaxScore: payload.editalMaxScore,
+      totalScore: 0,
+      certificatesCount: 0,
+      validCount: 0,
+      reviewCount: 0,
+      status: 'in_progress',
+      createdAt: null,
+      updatedAt: null,
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
@@ -504,16 +561,11 @@ export async function addCertificateAndSyncScore(
       reviewCount: breakdown.reviewCount,
       updatedAt: serverTimestamp(),
     });
-    await batch.commit();
-
-    const snap = await getDoc(certRef);
-    const savedCert: CertificateRecord = snap.exists()
-      ? { id: snap.id, ...(snap.data() as Omit<CertificateRecord, 'id'>) }
-      : optimisticCert;
+    await withFirestoreTimeout(batch.commit());
 
     return {
-      certificate: savedCert,
-      updatedCerts: [savedCert, ...existingCerts],
+      certificate: optimisticCert,
+      updatedCerts: [optimisticCert, ...existingCerts],
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, certPath);
@@ -597,5 +649,96 @@ export async function deleteCertificateAndSyncScore(
     return nextCerts;
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, certPath);
+  }
+}
+
+// --- Public Landing Page Settings ---
+const LANDING_CACHE_KEY = 'resiscore_landing_page_v1';
+
+export function getCachedLandingPageConfig(): LandingPageConfig {
+  try {
+    const raw = typeof window !== 'undefined' ? window.localStorage.getItem(LANDING_CACHE_KEY) : null;
+    if (!raw) return DEFAULT_LANDING_PAGE_CONFIG;
+    const parsed = JSON.parse(raw) as Partial<LandingPageConfig>;
+    return { ...DEFAULT_LANDING_PAGE_CONFIG, ...parsed };
+  } catch {
+    return DEFAULT_LANDING_PAGE_CONFIG;
+  }
+}
+
+function cacheLandingPageConfig(config: LandingPageConfig): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(LANDING_CACHE_KEY, JSON.stringify(config));
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export async function fetchLandingPageConfig(): Promise<LandingPageConfig> {
+  try {
+    const snap = await withFirestoreTimeout(
+      getDoc(doc(db, 'site_settings', 'landing_page')),
+      5000,
+    );
+    if (!snap.exists()) {
+      return getCachedLandingPageConfig();
+    }
+    const data = snap.data() as Partial<LandingPageConfig>;
+    const merged: LandingPageConfig = {
+      ...DEFAULT_LANDING_PAGE_CONFIG,
+      ...data,
+    };
+    cacheLandingPageConfig(merged);
+    return merged;
+  } catch {
+    return getCachedLandingPageConfig();
+  }
+}
+
+export async function saveLandingPageConfig(
+  input: LandingPageConfig,
+  uid: string,
+): Promise<LandingPageConfig> {
+  const path = 'site_settings/landing_page';
+  const sanitized: LandingPageConfig = {
+    brandName: clampString(input.brandName, 60) || DEFAULT_LANDING_PAGE_CONFIG.brandName,
+    eyebrow: clampString(input.eyebrow, 140),
+    headline: clampString(input.headline, 180) || DEFAULT_LANDING_PAGE_CONFIG.headline,
+    subheadline: clampString(input.subheadline, 500),
+    primaryCtaLabel:
+      clampString(input.primaryCtaLabel, 60) || DEFAULT_LANDING_PAGE_CONFIG.primaryCtaLabel,
+    secondaryCtaLabel:
+      clampString(input.secondaryCtaLabel, 60) || DEFAULT_LANDING_PAGE_CONFIG.secondaryCtaLabel,
+    heroHelperText: clampString(input.heroHelperText, 220),
+    heroImageUrl: clampString(input.heroImageUrl, 1200),
+    highlight1: clampString(input.highlight1, 80),
+    highlight2: clampString(input.highlight2, 80),
+    highlight3: clampString(input.highlight3, 80),
+    sectionTitle: clampString(input.sectionTitle, 160),
+    sectionSubtitle: clampString(input.sectionSubtitle, 260),
+    step1Title: clampString(input.step1Title, 100),
+    step1Description: clampString(input.step1Description, 360),
+    step2Title: clampString(input.step2Title, 100),
+    step2Description: clampString(input.step2Description, 360),
+    step3Title: clampString(input.step3Title, 100),
+    step3Description: clampString(input.step3Description, 360),
+    footerLeftText: clampString(input.footerLeftText, 140),
+    footerRightText: clampString(input.footerRightText, 140),
+  };
+
+  try {
+    await withFirestoreTimeout(
+      setDoc(doc(db, 'site_settings', 'landing_page'), {
+        ...sanitized,
+        updatedBy: uid,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    cacheLandingPageConfig(sanitized);
+    return sanitized;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }

@@ -153,3 +153,56 @@ export const FIELD_LIMITS = {
   userInstitution: 140,
   userSpecialty: 120,
 } as const;
+
+export interface LandingPageConfig {
+  brandName: string;
+  eyebrow: string;
+  headline: string;
+  subheadline: string;
+  primaryCtaLabel: string;
+  secondaryCtaLabel: string;
+  heroHelperText: string;
+  heroImageUrl: string;
+  highlight1: string;
+  highlight2: string;
+  highlight3: string;
+  sectionTitle: string;
+  sectionSubtitle: string;
+  step1Title: string;
+  step1Description: string;
+  step2Title: string;
+  step2Description: string;
+  step3Title: string;
+  step3Description: string;
+  footerLeftText: string;
+  footerRightText: string;
+}
+
+export const DEFAULT_LANDING_PAGE_CONFIG: LandingPageConfig = {
+  brandName: 'ResiScore',
+  eyebrow: 'Avaliação curricular para residência médica e multiprofissional',
+  headline: 'Pontuação exata de currículos a partir dos editais oficiais.',
+  subheadline:
+    'Cadastre os editais de residência com seus critérios de pontuação e permita que seus alunos enviem certificados em PDF ou imagem para verificar enquadramento, requisitos e nota final com respeito automático aos tetos de cada critério.',
+  primaryCtaLabel: 'Entrar como Coordenador',
+  secondaryCtaLabel: 'Entrar como Aluno',
+  heroHelperText:
+    'O painel de coordenação é liberado automaticamente ao entrar com a conta Google autorizada.',
+  heroImageUrl: '/src/assets/images/resiscore_academic_hero_1797966818590.jpg',
+  highlight1: 'Leitura de PDF e imagem',
+  highlight2: 'Cálculo automático de tetos',
+  highlight3: 'Exportação em CSV e impressão',
+  sectionTitle: 'Do edital oficial à nota final em três etapas objetivas',
+  sectionSubtitle: 'Sem planilhas manuais propensas a erro de teto ou critérios esquecidos.',
+  step1Title: 'Cadastro e extração do edital',
+  step1Description:
+    'A coordenação envia o PDF do edital ou preenche os critérios. Cada critério registra pontuação por unidade, limite máximo e exigências de validação.',
+  step2Title: 'Envio de certificados pelo aluno',
+  step2Description:
+    'O candidato seleciona o edital desejado e anexa seus certificados em PDF ou foto. O sistema lê carga horária, datas e instituição para enquadrar o documento.',
+  step3Title: 'Matriz de pontuação e margem',
+  step3Description:
+    'Visualize imediatamente a nota calculada, quais itens atingiram o teto, onde ainda há pontos disponíveis e quais documentos exigem revisão.',
+  footerLeftText: 'Dados salvos com segurança por conta Google individual',
+  footerRightText: 'ResiScore · Plataforma de Análise Curricular para Residência',
+};

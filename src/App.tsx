@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
+  CalendarDays,
   FileCheck2,
   FilePlus2,
   FileSpreadsheet,
   FolderOpen,
   GraduationCap,
+  LayoutTemplate,
   LogOut,
   Menu,
   X,
@@ -17,6 +20,8 @@ import { EditalEditorModal } from './components/EditalEditorModal';
 import { StudentDashboardView } from './components/StudentDashboardView';
 import { AnalysisWorkspace } from './components/AnalysisWorkspace';
 import { FilesRepositoryView } from './components/FilesRepositoryView';
+import { AcademicEventsView } from './components/AcademicEventsView';
+import { LandingPageEditorView } from './components/LandingPageEditorView';
 import {
   addCertificateAndSyncScore,
   completeAnalysis,
@@ -43,10 +48,25 @@ import {
 import { deleteFromFirebaseStorage } from './services/storageService';
 import type { Analysis, CertificateRecord, Edital, EditalStatus, HostedFile } from './types';
 
-type ActiveSection = 'admin_editais' | 'student_hub' | 'analysis_workspace' | 'files_repository';
+type ActiveSection =
+  | 'admin_editais'
+  | 'landing_editor'
+  | 'student_hub'
+  | 'analysis_workspace'
+  | 'files_repository'
+  | 'academic_events';
 
 function PlatformShell() {
-  const { user, isAdmin, authReady, signOutUser } = useAuth();
+  const {
+    user,
+    isAdmin,
+    intendedRole,
+    authReady,
+    profileWarning,
+    signInWithGoogle,
+    signOutUser,
+    clearIntendedRole,
+  } = useAuth();
 
   const [section, setSection] = useState<ActiveSection>('student_hub');
   const [sectionInitialized, setSectionInitialized] = useState(false);
@@ -56,6 +76,7 @@ function PlatformShell() {
   const [analyses, setAnalyses] = useState<Analysis[]>([]);
   const [hostedFiles, setHostedFiles] = useState<HostedFile[]>([]);
   const [loadingData, setLoadingData] = useState(false);
+  const [dataWarning, setDataWarning] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   // Admin modal state
@@ -76,7 +97,11 @@ function PlatformShell() {
 
   useEffect(() => {
     if (authReady && user && !sectionInitialized) {
-      setSection(isAdmin ? 'admin_editais' : 'student_hub');
+      if (intendedRole === 'student') {
+        setSection('student_hub');
+      } else {
+        setSection(isAdmin ? 'admin_editais' : 'student_hub');
+      }
       setSectionInitialized(true);
     }
     if (!user) {
@@ -86,21 +111,43 @@ function PlatformShell() {
       setAnalyses([]);
       setHostedFiles([]);
       setCertificates([]);
+      setDataWarning(null);
     }
-  }, [authReady, user, isAdmin, sectionInitialized]);
+  }, [authReady, user, isAdmin, intendedRole, sectionInitialized]);
 
   const loadWorkspaceData = useCallback(async () => {
     if (!user) return;
     setLoadingData(true);
+    setDataWarning(null);
     try {
-      const [loadedEditais, loadedAnalyses, loadedFiles] = await Promise.all([
+      const [editaisRes, analysesRes, filesRes] = await Promise.allSettled([
         fetchEditais(isAdmin),
         fetchUserAnalyses(user.uid),
         fetchHostedFiles(isAdmin),
       ]);
-      setEditais(loadedEditais);
-      setAnalyses(loadedAnalyses);
-      setHostedFiles(loadedFiles);
+
+      if (editaisRes.status === 'fulfilled') {
+        setEditais(editaisRes.value);
+      }
+      if (analysesRes.status === 'fulfilled') {
+        setAnalyses(analysesRes.value);
+      }
+      if (filesRes.status === 'fulfilled') {
+        setHostedFiles(filesRes.value);
+      }
+
+      const rejectedReasons = [editaisRes, analysesRes, filesRes]
+        .filter((r): r is PromiseRejectedResult => r.status === 'rejected')
+        .map((r) => (r.reason instanceof Error ? r.reason.message : String(r.reason || '')));
+
+      if (rejectedReasons.length > 0) {
+        const isTimeout = rejectedReasons.some((m) => m.toLowerCase().includes('tempo limite'));
+        setDataWarning(
+          isTimeout
+            ? 'O Cloud Firestore demorou para responder. Recarregue a página ou tente novamente em instantes.'
+            : 'Algumas coleções retornaram erro de permissão. Confirme que você entrou com sua conta Google verificada.',
+        );
+      }
     } finally {
       setLoadingData(false);
     }
@@ -139,14 +186,26 @@ function PlatformShell() {
   );
 
   // Admin handlers
-  const handleSaveEdital = async (input: SaveEditalInput, existingId?: string) => {
-    if (!user) return;
+  const handleSaveEdital = async (
+    input: SaveEditalInput,
+    existingId?: string,
+    storageWarning?: string,
+  ) => {
+    if (!user) {
+      throw new Error('Sessão expirada. Entre novamente como Coordenador para salvar o edital.');
+    }
     const saved = await saveEdital(input, user.uid, existingId);
     setEditais((prev) => {
       const exists = prev.some((e) => e.id === saved.id);
       return exists ? prev.map((e) => (e.id === saved.id ? saved : e)) : [saved, ...prev];
     });
-    showToast(existingId ? 'Edital atualizado com sucesso.' : 'Edital cadastrado com sucesso.');
+    if (storageWarning) {
+      showToast(
+        `${existingId ? 'Edital atualizado' : 'Edital cadastrado'} com sucesso (sem hospedar o PDF no Storage).`,
+      );
+    } else {
+      showToast(existingId ? 'Edital atualizado com sucesso.' : 'Edital cadastrado com sucesso.');
+    }
   };
 
   const handleToggleEditalStatus = async (editalId: string, nextStatus: EditalStatus) => {
@@ -336,12 +395,16 @@ function PlatformShell() {
 
   const breadcrumbText =
     section === 'admin_editais'
-      ? 'Coordenação / Editais e Baremas'
-      : section === 'files_repository'
-        ? 'Firebase Storage / Repositório de Arquivos'
-        : section === 'analysis_workspace' && activeAnalysis
-          ? `Análises / ${activeAnalysis.editalInstitution} — ${activeAnalysis.editalTitle}`
-          : 'Portal do Aluno / Editais e Análises';
+      ? 'Coordenação / Editais'
+      : section === 'landing_editor'
+        ? 'Coordenação / Editar Página Inicial'
+        : section === 'files_repository'
+          ? 'Firebase Storage / Repositório de Arquivos'
+          : section === 'academic_events'
+            ? 'Calendário / Eventos Acadêmicos e Congressos'
+            : section === 'analysis_workspace' && activeAnalysis
+              ? `Análises / ${activeAnalysis.editalInstitution} — ${activeAnalysis.editalTitle}`
+              : 'Portal do Aluno / Editais e Análises';
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex">
@@ -355,21 +418,38 @@ function PlatformShell() {
 
         <nav className="flex-1 p-4 space-y-1">
           {isAdmin && (
-            <button
-              type="button"
-              onClick={() => {
-                setActiveAnalysisId(null);
-                setSection('admin_editais');
-              }}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                section === 'admin_editais'
-                  ? 'bg-teal-50 text-teal-900'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-              }`}
-            >
-              <FileSpreadsheet className="w-4 h-4 shrink-0" />
-              Editais (Coordenação)
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveAnalysisId(null);
+                  setSection('admin_editais');
+                }}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                  section === 'admin_editais'
+                    ? 'bg-teal-50 text-teal-900'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                Editais (Coordenação)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveAnalysisId(null);
+                  setSection('landing_editor');
+                }}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+                  section === 'landing_editor'
+                    ? 'bg-teal-50 text-teal-900'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <LayoutTemplate className="w-4 h-4 shrink-0" />
+                Página Inicial
+              </button>
+            </>
           )}
 
           <button
@@ -386,6 +466,22 @@ function PlatformShell() {
           >
             <GraduationCap className="w-4 h-4 shrink-0" />
             {isAdmin ? 'Visão do Aluno' : 'Minhas Análises'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveAnalysisId(null);
+              setSection('academic_events');
+            }}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+              section === 'academic_events'
+                ? 'bg-teal-50 text-teal-900'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            <CalendarDays className="w-4 h-4 shrink-0" />
+            Eventos Acadêmicos
           </button>
 
           <button
@@ -483,19 +579,32 @@ function PlatformShell() {
             <p className="text-sm font-medium text-slate-600 truncate">{breadcrumbText}</p>
           </div>
 
-          <div className="shrink-0">
+          <div className="shrink-0 flex items-center gap-2">
             {isAdmin && section === 'admin_editais' && (
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingEdital(null);
-                  setEditalModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <FilePlus2 className="w-3.5 h-3.5" />
-                Novo Edital
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveAnalysisId(null);
+                    setSection('landing_editor');
+                  }}
+                  className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <LayoutTemplate className="w-3.5 h-3.5" />
+                  Editar Página Inicial
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingEdital(null);
+                    setEditalModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <FilePlus2 className="w-3.5 h-3.5" />
+                  Novo Edital
+                </button>
+              </>
             )}
           </div>
         </header>
@@ -504,16 +613,28 @@ function PlatformShell() {
         {mobileMenuOpen && (
           <div className="lg:hidden bg-white border-b border-slate-200 px-4 py-3 space-y-1 no-print">
             {isAdmin && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSection('admin_editais');
-                  setMobileMenuOpen(false);
-                }}
-                className="w-full text-left px-3 py-2 text-sm font-medium text-slate-800 hover:bg-slate-100 rounded-lg"
-              >
-                Editais (Coordenação)
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSection('admin_editais');
+                    setMobileMenuOpen(false);
+                  }}
+                  className="w-full text-left px-3 py-2 text-sm font-medium text-slate-800 hover:bg-slate-100 rounded-lg"
+                >
+                  Editais (Coordenação)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSection('landing_editor');
+                    setMobileMenuOpen(false);
+                  }}
+                  className="w-full text-left px-3 py-2 text-sm font-medium text-slate-800 hover:bg-slate-100 rounded-lg"
+                >
+                  Página Inicial
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -524,6 +645,16 @@ function PlatformShell() {
               className="w-full text-left px-3 py-2 text-sm font-medium text-slate-800 hover:bg-slate-100 rounded-lg"
             >
               {isAdmin ? 'Visão do Aluno' : 'Minhas Análises'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSection('academic_events');
+                setMobileMenuOpen(false);
+              }}
+              className="w-full text-left px-3 py-2 text-sm font-medium text-slate-800 hover:bg-slate-100 rounded-lg"
+            >
+              Eventos Acadêmicos
             </button>
             <button
               type="button"
@@ -554,7 +685,55 @@ function PlatformShell() {
         )}
 
         {/* Main Viewport */}
-        <main className="flex-1 p-6 lg:p-8 max-w-6xl w-full mx-auto">
+        <main className="flex-1 p-6 lg:p-8 max-w-6xl w-full mx-auto space-y-5">
+          {intendedRole === 'coordinator' && !isAdmin && (
+            <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm text-amber-900 no-print">
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-amber-700" />
+                <p>
+                  A conta conectada (<strong>{user.email}</strong>) está cadastrada como{' '}
+                  <strong>Aluno</strong>. Para entrar como Coordenador, acesse com a conta{' '}
+                  <strong>luannahpaula@gmail.com</strong>.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await signOutUser();
+                    await signInWithGoogle('coordinator');
+                  }}
+                  className="px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg whitespace-nowrap cursor-pointer"
+                >
+                  Trocar conta Google
+                </button>
+                <button
+                  type="button"
+                  onClick={clearIntendedRole}
+                  className="px-2.5 py-1.5 text-xs font-medium text-amber-800 hover:underline whitespace-nowrap cursor-pointer"
+                >
+                  Fechar
+                </button>
+              </div>
+            </div>
+          )}
+
+          {(profileWarning || dataWarning) && (
+            <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl flex items-start justify-between gap-3 text-xs text-amber-900 no-print">
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-amber-700" />
+                <span>{dataWarning || profileWarning}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDataWarning(null)}
+                className="font-medium underline shrink-0 cursor-pointer"
+              >
+                Ocultar
+              </button>
+            </div>
+          )}
+
           {section === 'admin_editais' && isAdmin && (
             <AdminEditaisView
               editais={editais}
@@ -574,6 +753,10 @@ function PlatformShell() {
             />
           )}
 
+          {section === 'landing_editor' && isAdmin && (
+            <LandingPageEditorView userId={user.uid} onSaved={(msg) => showToast(msg)} />
+          )}
+
           {section === 'student_hub' && (
             <StudentDashboardView
               editais={editais}
@@ -584,6 +767,8 @@ function PlatformShell() {
               onDeleteAnalysis={handleDeleteAnalysis}
             />
           )}
+
+          {section === 'academic_events' && <AcademicEventsView isAdmin={isAdmin} />}
 
           {section === 'files_repository' && (
             <FilesRepositoryView

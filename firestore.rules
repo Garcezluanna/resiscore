@@ -204,6 +204,54 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidLandingPageConfig(data) {
+      return data.keys().hasAll([
+          'brandName', 'eyebrow', 'headline', 'subheadline',
+          'primaryCtaLabel', 'secondaryCtaLabel', 'heroHelperText', 'heroImageUrl',
+          'highlight1', 'highlight2', 'highlight3',
+          'sectionTitle', 'sectionSubtitle',
+          'step1Title', 'step1Description',
+          'step2Title', 'step2Description',
+          'step3Title', 'step3Description',
+          'footerLeftText', 'footerRightText',
+          'updatedBy', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'brandName', 'eyebrow', 'headline', 'subheadline',
+          'primaryCtaLabel', 'secondaryCtaLabel', 'heroHelperText', 'heroImageUrl',
+          'highlight1', 'highlight2', 'highlight3',
+          'sectionTitle', 'sectionSubtitle',
+          'step1Title', 'step1Description',
+          'step2Title', 'step2Description',
+          'step3Title', 'step3Description',
+          'footerLeftText', 'footerRightText',
+          'updatedBy', 'updatedAt'
+        ]) &&
+        isValidString(data.brandName, 1, 60) &&
+        isValidString(data.eyebrow, 0, 140) &&
+        isValidString(data.headline, 2, 180) &&
+        isValidString(data.subheadline, 0, 500) &&
+        isValidString(data.primaryCtaLabel, 1, 60) &&
+        isValidString(data.secondaryCtaLabel, 1, 60) &&
+        isValidString(data.heroHelperText, 0, 220) &&
+        isValidString(data.heroImageUrl, 0, 1200) &&
+        isValidString(data.highlight1, 0, 80) &&
+        isValidString(data.highlight2, 0, 80) &&
+        isValidString(data.highlight3, 0, 80) &&
+        isValidString(data.sectionTitle, 0, 160) &&
+        isValidString(data.sectionSubtitle, 0, 260) &&
+        isValidString(data.step1Title, 0, 100) &&
+        isValidString(data.step1Description, 0, 360) &&
+        isValidString(data.step2Title, 0, 100) &&
+        isValidString(data.step2Description, 0, 360) &&
+        isValidString(data.step3Title, 0, 100) &&
+        isValidString(data.step3Description, 0, 360) &&
+        isValidString(data.footerLeftText, 0, 140) &&
+        isValidString(data.footerRightText, 0, 140) &&
+        isValidId(data.updatedBy) &&
+        data.updatedAt is timestamp;
+    }
+
     function getParentAnalysis(analysisId) {
       return get(/databases/$(database)/documents/analyses/$(analysisId));
     }
@@ -292,6 +340,19 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'category', 'visibility', 'updatedAt'])
         );
       allow delete: if isVerifiedUser() && isValidId(fileId) && isAdmin();
+    }
+
+    // --- Collection: site_settings (Public landing page config, coordinator-managed) ---
+    match /site_settings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'landing_page';
+      allow list: if isAdmin();
+      allow create, update: if isVerifiedUser() && isAdmin() &&
+        isValidId(settingId) && settingId == 'landing_page' &&
+        isValidLandingPageConfig(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if isVerifiedUser() && isAdmin() &&
+        isValidId(settingId) && settingId == 'landing_page';
     }
 
     // --- Collection: analyses ---

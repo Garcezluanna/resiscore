@@ -181,7 +181,7 @@ export const SAMPLE_EDITAIS: SampleEditalTemplate[] = [
     year: 2026,
     specialty: 'Residência Médica — Acesso Direto',
     description:
-      'Barema oficial de análise curricular na escala de 0 a 100 pontos (equivalente a 10% da nota final). Documentos comprobatórios devem conter assinatura ou código de validação institucional e período realizado.',
+      'Tabela oficial de análise curricular na escala de 0 a 100 pontos (equivalente a 10% da nota final). Documentos comprobatórios devem conter assinatura ou código de validação institucional e período realizado.',
     maxTotalScore: 100,
     criteria: [
       {

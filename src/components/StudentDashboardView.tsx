@@ -216,7 +216,7 @@ export function StudentDashboardView({
               Editais Disponíveis ({publishedEditais.length})
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Consulte o barema oficial de cada banca ou inicie o envio dos seus certificados.
+              Consulte os critérios oficiais de cada banca ou inicie o envio dos seus certificados.
             </p>
           </div>
 
@@ -278,7 +278,7 @@ export function StudentDashboardView({
                       {edital.title}
                     </h3>
                     <p className="text-xs text-slate-500 mt-1">
-                      {edital.specialty} · {edital.criteriaCount} critérios no barema
+                      {edital.specialty} · {edital.criteriaCount} critérios de pontuação
                     </p>
 
                     {edital.description && (
@@ -323,11 +323,11 @@ export function StudentDashboardView({
                       >
                         {isPreviewOpen ? (
                           <>
-                            Ocultar barema <ChevronUp className="w-3.5 h-3.5" />
+                            Ocultar critérios <ChevronUp className="w-3.5 h-3.5" />
                           </>
                         ) : (
                           <>
-                            Ver barema ({edital.criteriaCount}) <ChevronDown className="w-3.5 h-3.5" />
+                            Ver critérios ({edital.criteriaCount}) <ChevronDown className="w-3.5 h-3.5" />
                           </>
                         )}
                       </button>

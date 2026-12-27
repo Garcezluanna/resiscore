@@ -1,19 +1,24 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { auth, googleProvider } from '../firebase';
+import { auth, BOOTSTRAPPED_ADMIN_EMAIL, googleProvider } from '../firebase';
 import { checkAdminStatus, ensureUserProfile } from '../services/firestoreService';
 import type { UserProfile } from '../types';
+
+export type IntendedRole = 'coordinator' | 'student' | null;
 
 interface AuthContextValue {
   user: User | null;
   profile: UserProfile | null;
   isAdmin: boolean;
+  intendedRole: IntendedRole;
   authReady: boolean;
   signingIn: boolean;
   authError: string | null;
-  signInWithGoogle: () => Promise<void>;
+  profileWarning: string | null;
+  signInWithGoogle: (role?: 'coordinator' | 'student') => Promise<void>;
   signOutUser: () => Promise<void>;
   clearAuthError: () => void;
+  clearIntendedRole: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -22,9 +27,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [intendedRole, setIntendedRole] = useState<IntendedRole>(null);
   const [authReady, setAuthReady] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [profileWarning, setProfileWarning] = useState<string | null>(null);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
@@ -32,34 +39,49 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(null);
         setProfile(null);
         setIsAdmin(false);
+        setProfileWarning(null);
         setAuthReady(true);
         return;
       }
 
       setUser(nextUser);
-      try {
-        const [adminFlag, userProfile] = await Promise.all([
-          checkAdminStatus(nextUser),
-          ensureUserProfile(nextUser),
-        ]);
-        setIsAdmin(adminFlag);
-        setProfile(userProfile);
-      } catch (err) {
-        console.error('Erro ao inicializar perfil:', err);
-        setAuthError(
-          err instanceof Error
-            ? err.message
-            : 'Não foi possível carregar seu perfil no momento.',
-        );
-      } finally {
+      setProfileWarning(null);
+
+      // 1. Evaluate coordinator privileges immediately and unlock UI without waiting for Firestore
+      const isBootstrapped =
+        Boolean(nextUser.emailVerified) &&
+        nextUser.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+
+      if (isBootstrapped) {
+        setIsAdmin(true);
         setAuthReady(true);
+      } else {
+        setAuthReady(true);
+        void checkAdminStatus(nextUser)
+          .then((adminFlag) => setIsAdmin(adminFlag))
+          .catch(() => setIsAdmin(false));
       }
+
+      // 2. Sync user profile document in background so login never stalls on Firestore latency
+      void ensureUserProfile(nextUser)
+        .then((userProfile) => {
+          setProfile(userProfile);
+        })
+        .catch((err) => {
+          console.error('Erro ao inicializar perfil no Firestore:', err);
+          setProfileWarning(
+            'Não foi possível sincronizar o perfil com o Firestore no momento. Recarregue a página ou tente novamente em instantes.',
+          );
+        });
     });
 
     return unsubscribe;
   }, []);
 
-  const signInWithGoogle = async () => {
+  const signInWithGoogle = async (role?: 'coordinator' | 'student') => {
+    if (role) {
+      setIntendedRole(role);
+    }
     setSigningIn(true);
     setAuthError(null);
     try {
@@ -73,14 +95,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } else if (code === 'auth/unauthorized-domain') {
         const host = typeof window !== 'undefined' ? window.location.hostname : '';
         setAuthError(
-          `Domínio não autorizado no projeto resiscore-a0717. Adicione "${host}" em Firebase Console → Authentication → Settings → Domínios autorizados.`,
+          `Domínio não autorizado no Firebase Authentication ("${host}").`,
         );
       } else if (code === 'auth/operation-not-allowed') {
         setAuthError(
-          'O login com Google ainda não está ativado no projeto resiscore-a0717. Ative o provedor Google em Firebase Console → Authentication → Sign-in method.',
+          'O login com Google não está ativado no Firebase Authentication.',
         );
       } else {
-        setAuthError('Não foi possível entrar com o Google. Verifique o Authentication no projeto resiscore-a0717.');
+        setAuthError(
+          'Não foi possível entrar com o Google. Tente novamente.',
+        );
       }
     } finally {
       setSigningIn(false);
@@ -92,9 +116,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
     setProfile(null);
     setIsAdmin(false);
+    setIntendedRole(null);
+    setProfileWarning(null);
   };
 
   const clearAuthError = () => setAuthError(null);
+  const clearIntendedRole = () => setIntendedRole(null);
 
   return (
     <AuthContext.Provider
@@ -102,12 +129,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user,
         profile,
         isAdmin,
+        intendedRole,
         authReady,
         signingIn,
         authError,
+        profileWarning,
         signInWithGoogle,
         signOutUser,
         clearAuthError,
+        clearIntendedRole,
       }}
     >
       {children}

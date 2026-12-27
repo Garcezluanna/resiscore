@@ -95,7 +95,7 @@ export function AdminEditaisView({
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-6 border-b border-slate-200">
           <div>
             <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight">
-              Gestão de Editais e Baremas
+              Gestão de Editais
             </h1>
             <p className="text-sm text-slate-600 mt-1">
               Cadastre editais oficiais de residência, revise os critérios de pontuação e publique para os alunos.
@@ -199,7 +199,7 @@ export function AdminEditaisView({
             </h3>
             <p className="text-sm text-slate-500 mt-1 max-w-md mx-auto">
               {editais.length === 0
-                ? 'Envie um PDF de edital para extrair o barema automaticamente ou carregue os modelos de residência brasileiros para começar.'
+                ? 'Envie um PDF de edital para extrair os critérios automaticamente ou carregue os modelos de residência brasileiros para começar.'
                 : 'Ajuste sua busca ou altere o filtro de visibilidade.'}
             </p>
             {editais.length === 0 && (

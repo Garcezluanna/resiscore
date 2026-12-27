@@ -244,6 +244,61 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "LandingPageConfig": {
+      "title": "LandingPageConfig",
+      "description": "Publicly readable home/landing page copy and hero image managed exclusively by coordinators.",
+      "type": "object",
+      "properties": {
+        "brandName": { "type": "string", "maxLength": 60, "minLength": 1 },
+        "eyebrow": { "type": "string", "maxLength": 140, "minLength": 0 },
+        "headline": { "type": "string", "maxLength": 180, "minLength": 2 },
+        "subheadline": { "type": "string", "maxLength": 500, "minLength": 0 },
+        "primaryCtaLabel": { "type": "string", "maxLength": 60, "minLength": 1 },
+        "secondaryCtaLabel": { "type": "string", "maxLength": 60, "minLength": 1 },
+        "heroHelperText": { "type": "string", "maxLength": 220, "minLength": 0 },
+        "heroImageUrl": { "type": "string", "maxLength": 1200, "minLength": 0 },
+        "highlight1": { "type": "string", "maxLength": 80, "minLength": 0 },
+        "highlight2": { "type": "string", "maxLength": 80, "minLength": 0 },
+        "highlight3": { "type": "string", "maxLength": 80, "minLength": 0 },
+        "sectionTitle": { "type": "string", "maxLength": 160, "minLength": 0 },
+        "sectionSubtitle": { "type": "string", "maxLength": 260, "minLength": 0 },
+        "step1Title": { "type": "string", "maxLength": 100, "minLength": 0 },
+        "step1Description": { "type": "string", "maxLength": 360, "minLength": 0 },
+        "step2Title": { "type": "string", "maxLength": 100, "minLength": 0 },
+        "step2Description": { "type": "string", "maxLength": 360, "minLength": 0 },
+        "step3Title": { "type": "string", "maxLength": 100, "minLength": 0 },
+        "step3Description": { "type": "string", "maxLength": 360, "minLength": 0 },
+        "footerLeftText": { "type": "string", "maxLength": 140, "minLength": 0 },
+        "footerRightText": { "type": "string", "maxLength": 140, "minLength": 0 },
+        "updatedBy": { "type": "string", "maxLength": 128, "minLength": 1, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "brandName",
+        "eyebrow",
+        "headline",
+        "subheadline",
+        "primaryCtaLabel",
+        "secondaryCtaLabel",
+        "heroHelperText",
+        "heroImageUrl",
+        "highlight1",
+        "highlight2",
+        "highlight3",
+        "sectionTitle",
+        "sectionSubtitle",
+        "step1Title",
+        "step1Description",
+        "step2Title",
+        "step2Description",
+        "step3Title",
+        "step3Description",
+        "footerLeftText",
+        "footerRightText",
+        "updatedBy",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -269,7 +324,11 @@
     },
     "/files/{fileId}": {
       "schema": { "$ref": "#/entities/HostedFile" },
-      "description": "Multi-format repository files hosted in Firebase Storage."
+      "description": "Multi-format repository files hosted in storage."
+    },
+    "/site_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/LandingPageConfig" },
+      "description": "Public landing page configuration editable only by coordinators."
     }
   }
 }

@@ -9,7 +9,11 @@ import {
   FileText,
   CheckCircle2,
 } from 'lucide-react';
-import { extractEditalFromDocument, readFileAsBase64 } from '../services/apiService';
+import {
+  extractEditalFromDocument,
+  isTextDocumentFile,
+  readFileAsBase64,
+} from '../services/apiService';
 import type { SaveEditalInput } from '../services/firestoreService';
 import { uploadToFirebaseStorage } from '../services/storageService';
 import { FIELD_LIMITS, type Edital, type EditalStatus, type RubricCriterion } from '../types';
@@ -18,7 +22,31 @@ import { formatScore, generateSafeId } from '../utils/scoring';
 interface EditalEditorModalProps {
   edital: Edital | null;
   onClose: () => void;
-  onSave: (input: SaveEditalInput, existingId?: string) => Promise<void>;
+  onSave: (
+    input: SaveEditalInput,
+    existingId?: string,
+    storageWarning?: string,
+  ) => Promise<void>;
+}
+
+function formatSaveError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err || '');
+  let innerError = raw;
+  try {
+    const parsed = JSON.parse(raw) as { error?: string };
+    if (parsed?.error) innerError = parsed.error;
+  } catch {
+    // not JSON
+  }
+
+  const lower = innerError.toLowerCase();
+  if (lower.includes('permission') || lower.includes('insufficient')) {
+    return 'Sem permissão para salvar no Firestore. Confirme que você entrou com a conta de coordenação (luannahpaula@gmail.com).';
+  }
+  if (lower.includes('offline') || lower.includes('unavailable') || lower.includes('tempo limite')) {
+    return 'Não foi possível conectar ao Cloud Firestore no momento. Verifique sua conexão e tente novamente.';
+  }
+  return innerError || 'Não foi possível salvar o edital.';
 }
 
 function createEmptyCriterion(index: number): RubricCriterion {
@@ -61,6 +89,12 @@ export function EditalEditorModal({ edital, onClose, onSave }: EditalEditorModal
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const modalBodyRef = useRef<HTMLDivElement>(null);
+
+  const showModalError = (message: string) => {
+    setError(message);
+    modalBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const sumOfCriteriaCaps = useMemo(
     () =>
@@ -84,47 +118,65 @@ export function EditalEditorModal({ edital, onClose, onSave }: EditalEditorModal
       let fileData: string | undefined;
       let mimeType: string | undefined;
       let fileName: string | undefined;
+      let combinedRawText = rawText.trim();
 
       if (selectedFile) {
-        const encoded = await readFileAsBase64(selectedFile);
-        fileData = encoded.base64;
-        mimeType = encoded.mimeType;
-        fileName = encoded.fileName;
+        if (isTextDocumentFile(selectedFile)) {
+          const fileText = (await selectedFile.text()).trim();
+          combinedRawText = [fileText, combinedRawText].filter(Boolean).join('\n\n');
+          fileName = selectedFile.name;
+        } else {
+          const encoded = await readFileAsBase64(selectedFile);
+          fileData = encoded.base64;
+          mimeType = encoded.mimeType;
+          fileName = encoded.fileName;
+        }
       }
 
       const extracted = await extractEditalFromDocument({
         fileData,
         mimeType,
         fileName,
-        rawText: rawText.trim() || undefined,
+        rawText: combinedRawText || undefined,
       });
 
-      setTitle(extracted.title || title);
-      setInstitution(extracted.institution || institution);
-      setYear(extracted.year || new Date().getFullYear());
-      setSpecialty(extracted.specialty || 'Acesso Direto');
-      setDescription(extracted.description || '');
-      setMaxTotalScore(extracted.maxTotalScore > 0 ? extracted.maxTotalScore : 10);
+      setTitle((extracted.title || title).slice(0, FIELD_LIMITS.editalTitle));
+      setInstitution((extracted.institution || institution).slice(0, FIELD_LIMITS.editalInstitution));
+      setYear(
+        extracted.year >= 2000 && extracted.year <= 2040
+          ? extracted.year
+          : new Date().getFullYear(),
+      );
+      setSpecialty((extracted.specialty || 'Acesso Direto').slice(0, FIELD_LIMITS.editalSpecialty));
+      setDescription((extracted.description || '').slice(0, FIELD_LIMITS.editalDescription));
+      setMaxTotalScore(
+        extracted.maxTotalScore >= 0.1 && extracted.maxTotalScore <= 1000
+          ? extracted.maxTotalScore
+          : 10,
+      );
 
       if (Array.isArray(extracted.criteria) && extracted.criteria.length > 0) {
         setCriteria(
           extracted.criteria.slice(0, FIELD_LIMITS.maxCriteria).map((item, idx) => ({
             id: generateSafeId(`crit_${idx + 1}`),
-            category: item.category || 'Geral',
-            title: item.title || `Critério ${idx + 1}`,
-            description: item.description || '',
-            pointsPerUnit: Number(item.pointsPerUnit) || 0,
-            maxPoints: Number(item.maxPoints) || 1,
-            unitLabel: item.unitLabel || 'por certificado',
-            requirements: item.requirements || '',
+            category: (item.category || 'Geral').slice(0, 80),
+            title: (item.title || `Critério ${idx + 1}`).slice(0, 180),
+            description: (item.description || '').slice(0, 500),
+            pointsPerUnit: Math.max(0, Number(item.pointsPerUnit) || 0),
+            maxPoints: Math.max(0.1, Number(item.maxPoints) || 1),
+            unitLabel: (item.unitLabel || 'por certificado').slice(0, 80),
+            requirements: (item.requirements || '').slice(0, 500),
           })),
         );
+        setExtractMessage(
+          `${extracted.criteria.length} critérios extraídos com sucesso. Revise os valores abaixo antes de salvar.`,
+        );
+        setActiveTab('editor');
+      } else {
+        setError(
+          'O arquivo foi lido, mas nenhuma tabela de pontuação curricular foi localizada nele. Tente anexar as páginas do anexo de análise curricular ou colar o texto dos critérios abaixo.',
+        );
       }
-
-      setExtractMessage(
-        `${extracted.criteria?.length || 0} critérios extraídos com sucesso. Revise os valores abaixo antes de salvar.`,
-      );
-      setActiveTab('editor');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao processar edital.');
     } finally {
@@ -153,21 +205,36 @@ export function EditalEditorModal({ edital, onClose, onSave }: EditalEditorModal
     setError(null);
 
     if (title.trim().length < 2) {
-      setError('Informe o título do edital (mínimo 2 caracteres).');
+      showModalError('Informe o título do edital (mínimo 2 caracteres).');
       return;
     }
     if (institution.trim().length < 2) {
-      setError('Informe a instituição ou banca organizadora.');
+      showModalError('Informe a instituição ou banca organizadora.');
       return;
     }
-    if (maxTotalScore <= 0 || maxTotalScore > 1000) {
-      setError('A pontuação máxima total deve estar entre 0,1 e 1000.');
+    if (!Number.isFinite(year) || year < 2000 || year > 2040) {
+      showModalError('Informe um ano válido entre 2000 e 2040.');
+      return;
+    }
+    if (!Number.isFinite(maxTotalScore) || maxTotalScore < 0.1 || maxTotalScore > 1000) {
+      showModalError('A pontuação máxima total deve estar entre 0,1 e 1000.');
       return;
     }
 
-    const validCriteria = criteria.filter((c) => c.title.trim().length > 0);
+    const validCriteria = criteria
+      .filter((c) => c.title.trim().length > 0)
+      .map((c) => ({
+        ...c,
+        pointsPerUnit: Number.isFinite(Number(c.pointsPerUnit))
+          ? Math.max(0, Math.min(1000, Number(c.pointsPerUnit)))
+          : 0,
+        maxPoints: Number.isFinite(Number(c.maxPoints))
+          ? Math.max(0.1, Math.min(1000, Number(c.maxPoints)))
+          : 1,
+      }));
+
     if (validCriteria.length === 0) {
-      setError('Cadastre pelo menos um critério de pontuação com título.');
+      showModalError('Cadastre pelo menos um critério de pontuação com título.');
       return;
     }
 
@@ -176,26 +243,35 @@ export function EditalEditorModal({ edital, onClose, onSave }: EditalEditorModal
       let nextFileUrl = fileUrl;
       let nextStoragePath = storagePath;
       let nextOriginalFileName = originalFileName;
+      let storageWarning: string | undefined;
 
       if (selectedFile && hostOriginalFile) {
-        const folderId = edital?.id || generateSafeId('edital');
-        const uploaded = await uploadToFirebaseStorage(selectedFile, `editais/${folderId}`);
-        nextFileUrl = uploaded.downloadUrl;
-        nextStoragePath = uploaded.storagePath;
-        nextOriginalFileName = uploaded.fileName;
-        setFileUrl(nextFileUrl);
-        setStoragePath(nextStoragePath);
-        setOriginalFileName(nextOriginalFileName);
+        try {
+          const folderId = edital?.id || generateSafeId('edital');
+          const uploaded = await uploadToFirebaseStorage(selectedFile, `editais/${folderId}`);
+          nextFileUrl = uploaded.downloadUrl;
+          nextStoragePath = uploaded.storagePath;
+          nextOriginalFileName = uploaded.fileName;
+          setFileUrl(nextFileUrl);
+          setStoragePath(nextStoragePath);
+          setOriginalFileName(nextOriginalFileName);
+        } catch (storageErr) {
+          console.warn('Falha ao hospedar arquivo original no Storage; salvando edital sem anexo:', storageErr);
+          storageWarning =
+            storageErr instanceof Error
+              ? storageErr.message
+              : 'Não foi possível hospedar o PDF no Firebase Storage.';
+        }
       }
 
       await onSave(
         {
           title: title.trim(),
           institution: institution.trim(),
-          year,
+          year: Math.round(year),
           specialty: specialty.trim() || 'Acesso Direto',
           description: description.trim(),
-          maxTotalScore,
+          maxTotalScore: Math.round(maxTotalScore * 100) / 100,
           status,
           criteria: validCriteria,
           fileUrl: nextFileUrl,
@@ -203,10 +279,11 @@ export function EditalEditorModal({ edital, onClose, onSave }: EditalEditorModal
           originalFileName: nextOriginalFileName,
         },
         edital?.id,
+        storageWarning,
       );
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Não foi possível salvar o edital.');
+      showModalError(formatSaveError(err));
     } finally {
       setSaving(false);
     }
@@ -230,7 +307,7 @@ export function EditalEditorModal({ edital, onClose, onSave }: EditalEditorModal
               {edital ? `Editar Edital — ${edital.title}` : 'Cadastrar Novo Edital'}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Importe o documento oficial para extrair o barema ou configure os critérios manualmente.
+              Importe o documento oficial para extrair os critérios ou configure a pontuação manualmente.
             </p>
           </div>
           <button
@@ -266,7 +343,7 @@ export function EditalEditorModal({ edital, onClose, onSave }: EditalEditorModal
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Barema Estruturado ({criteria.length})
+              Critérios Estruturados ({criteria.length})
             </button>
           </div>
 
@@ -277,7 +354,7 @@ export function EditalEditorModal({ edital, onClose, onSave }: EditalEditorModal
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-6">
+        <div ref={modalBodyRef} className="flex-1 overflow-y-auto p-6">
           {error && (
             <div className="mb-5 p-3.5 bg-red-50 border border-red-200 rounded-lg flex items-start gap-2.5 text-sm text-red-800">
               <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
@@ -305,7 +382,7 @@ export function EditalEditorModal({ edital, onClose, onSave }: EditalEditorModal
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept="application/pdf,image/png,image/jpeg,image/webp"
+                    accept="application/pdf,image/png,image/jpeg,image/webp,text/plain,text/csv,.pdf,.png,.jpg,.jpeg,.webp,.txt,.csv"
                     onChange={(e) => {
                       const file = e.target.files?.[0] || null;
                       setSelectedFile(file);
@@ -327,10 +404,10 @@ export function EditalEditorModal({ edital, onClose, onSave }: EditalEditorModal
                   ) : (
                     <div>
                       <p className="text-sm font-medium text-slate-800">
-                        Clique para selecionar o PDF ou imagem do edital
+                        Clique para selecionar o PDF, imagem ou TXT do edital
                       </p>
                       <p className="text-xs text-slate-500 mt-1">
-                        PDF, PNG, JPG ou WEBP até 15 MB. O documento também pode ser hospedado no Firebase Storage.
+                        PDF, PNG, JPG, WEBP ou TXT até 20 MB. O documento também pode ser hospedado no Firebase Storage.
                       </p>
                     </div>
                   )}
@@ -353,7 +430,7 @@ export function EditalEditorModal({ edital, onClose, onSave }: EditalEditorModal
                   htmlFor="edital-raw-text"
                   className="block text-sm font-medium text-slate-900 mb-2"
                 >
-                  Ou cole o texto do barema / regras de currículo
+                  Ou cole o texto da tabela de pontuação / regras de currículo
                 </label>
                 <textarea
                   id="edital-raw-text"
@@ -385,7 +462,7 @@ export function EditalEditorModal({ edital, onClose, onSave }: EditalEditorModal
               </div>
             </div>
           ) : (
-            <form id="edital-editor-form" onSubmit={handleSubmit} className="space-y-8">
+            <form id="edital-editor-form" noValidate onSubmit={handleSubmit} className="space-y-8">
               {/* General Info Grid */}
               <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
                 <div className="md:col-span-6">
@@ -451,12 +528,12 @@ export function EditalEditorModal({ edital, onClose, onSave }: EditalEditorModal
                   </label>
                   <input
                     type="number"
-                    step="0.1"
+                    step="any"
                     min="0.1"
                     max="1000"
                     required
-                    value={maxTotalScore}
-                    onChange={(e) => setMaxTotalScore(Number(e.target.value))}
+                    value={Number.isFinite(maxTotalScore) ? maxTotalScore : ''}
+                    onChange={(e) => setMaxTotalScore(e.target.value === '' ? 0 : Number(e.target.value))}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono-tabular text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/30 focus:border-teal-700"
                   />
                 </div>
@@ -494,7 +571,7 @@ export function EditalEditorModal({ edital, onClose, onSave }: EditalEditorModal
                 <div className="flex items-center justify-between gap-4 mb-4">
                   <div>
                     <h3 className="font-display text-base font-semibold text-slate-900">
-                      Critérios de Pontuação (Barema)
+                      Critérios de Pontuação
                     </h3>
                     <p className="text-xs text-slate-500 mt-0.5">
                       Defina cada item pontuável, valor por unidade, teto máximo e exigências comprobatórias.
@@ -559,12 +636,14 @@ export function EditalEditorModal({ edital, onClose, onSave }: EditalEditorModal
                           <label className="block text-xs text-slate-600 mb-1">Pts / unidade</label>
                           <input
                             type="number"
-                            step="0.05"
+                            step="any"
                             min="0"
                             max="1000"
-                            value={item.pointsPerUnit}
+                            value={Number.isFinite(item.pointsPerUnit) ? item.pointsPerUnit : ''}
                             onChange={(e) =>
-                              updateCriterion(idx, { pointsPerUnit: Number(e.target.value) })
+                              updateCriterion(idx, {
+                                pointsPerUnit: e.target.value === '' ? 0 : Number(e.target.value),
+                              })
                             }
                             className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-mono-tabular text-slate-900"
                           />
@@ -573,12 +652,14 @@ export function EditalEditorModal({ edital, onClose, onSave }: EditalEditorModal
                           <label className="block text-xs text-slate-600 mb-1">Teto máximo</label>
                           <input
                             type="number"
-                            step="0.05"
+                            step="any"
                             min="0.1"
                             max="1000"
-                            value={item.maxPoints}
+                            value={Number.isFinite(item.maxPoints) ? item.maxPoints : ''}
                             onChange={(e) =>
-                              updateCriterion(idx, { maxPoints: Number(e.target.value) })
+                              updateCriterion(idx, {
+                                maxPoints: e.target.value === '' ? 0 : Number(e.target.value),
+                              })
                             }
                             className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-mono-tabular text-slate-900"
                           />
@@ -627,26 +708,34 @@ export function EditalEditorModal({ edital, onClose, onSave }: EditalEditorModal
         </div>
 
         {/* Modal Footer */}
-        <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-4">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 text-sm font-medium text-slate-700 hover:text-slate-900 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-          >
-            Cancelar
-          </button>
-
-          {activeTab === 'editor' && (
-            <button
-              type="submit"
-              form="edital-editor-form"
-              disabled={saving}
-              className="inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-            >
-              {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-              {saving ? 'Salvando...' : edital ? 'Salvar alterações' : 'Salvar edital'}
-            </button>
+        <div className="border-t border-slate-200 bg-slate-50">
+          {error && activeTab === 'editor' && (
+            <div className="px-6 py-2.5 bg-red-50 border-b border-red-200 flex items-start gap-2 text-xs text-red-800">
+              <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+              <span>{error}</span>
+            </div>
           )}
+          <div className="px-6 py-4 flex items-center justify-between gap-4">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 text-sm font-medium text-slate-700 hover:text-slate-900 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+            >
+              Cancelar
+            </button>
+
+            {activeTab === 'editor' && (
+              <button
+                type="submit"
+                form="edital-editor-form"
+                disabled={saving}
+                className="inline-flex items-center gap-2 px-5 py-2 text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              >
+                {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+                {saving ? 'Salvando...' : edital ? 'Salvar alterações' : 'Salvar edital'}
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>

@@ -554,7 +554,7 @@ export function AnalysisWorkspace({
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
-                    <th className="py-3 px-5">Critério do Barema</th>
+                    <th className="py-3 px-5">Critério do Edital</th>
                     <th className="py-3 px-4">Regra</th>
                     <th className="py-3 px-4 text-right">Certificados</th>
                     <th className="py-3 px-4 text-right">Obtido / Teto</th>
@@ -863,7 +863,7 @@ function CertificateItemRow({
 
         {showCriterionLabel && (
           <p className="text-xs text-teal-800 font-medium">
-            Critério: {cert.matchedCriterionTitle || 'Não enquadrado no barema'}
+            Critério: {cert.matchedCriterionTitle || 'Não enquadrado no edital'}
           </p>
         )}
 

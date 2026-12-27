@@ -1,26 +1,32 @@
 import { initializeApp } from 'firebase/app';
 import { getAnalytics, isSupported } from 'firebase/analytics';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import { getFirestore, initializeFirestore, type Firestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
+import firebaseConfig from '../firebase-applet-config.json';
 
-export const firebaseConfig = {
-  apiKey: 'AIzaSyD_CDx82Ay4ZsQWzb8ON8a9uje6lxfa47I',
-  authDomain: 'resiscore-a0717.firebaseapp.com',
-  projectId: 'resiscore-a0717',
-  storageBucket: 'resiscore-a0717.firebasestorage.app',
-  messagingSenderId: '1026433481593',
-  appId: '1:1026433481593:web:7b0773418d305afda6cda8',
-  measurementId: 'G-GF07YZXF3V',
-};
+export { firebaseConfig };
 
 const app = initializeApp(firebaseConfig);
 
-export const db = getFirestore(app);
+let firestoreInstance: Firestore;
+try {
+  firestoreInstance = initializeFirestore(
+    app,
+    {
+      experimentalAutoDetectLongPolling: true,
+    },
+    firebaseConfig.firestoreDatabaseId,
+  );
+} catch {
+  firestoreInstance = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+}
+
+export const db = firestoreInstance;
 export const auth = getAuth(app);
 export const storage = getStorage(app);
 
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && firebaseConfig.measurementId) {
   isSupported()
     .then((supported) => {
       if (supported) {
@@ -88,15 +94,3 @@ export function handleFirestoreError(
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
 }
-
-async function testConnection() {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration for project resiscore-a0717.');
-    }
-  }
-}
-
-testConnection();
